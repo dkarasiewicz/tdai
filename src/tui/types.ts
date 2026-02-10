@@ -44,9 +44,9 @@ export interface TdaiSessionState {
 
 export interface TdaiSessionActions {
   setGoalInput: (value: string) => void;
-  submitGoalInput: () => Promise<void>;
+  submitGoalInput: (submittedValue?: string) => Promise<void>;
   setContinueInput: (value: string) => void;
-  submitContinueInput: () => void;
+  submitContinueInput: (submittedValue?: string) => void;
   requestAbort: () => void;
   requestQuit: () => void;
 }

@@ -287,11 +287,13 @@ export class TdaiOrchestratorService {
     });
 
     this.throwIfAborted(params.abortSignal);
-    await agent.invoke({
-      messages: [{ role: "user", content: userPrompt }],
-    }, {
-      signal: params.abortSignal,
-    });
+    await this.invokeWithAbortFallback(
+      agent,
+      {
+        messages: [{ role: "user", content: userPrompt }],
+      },
+      params.abortSignal,
+    );
 
     const parsedPlan = await this.readJsonFromSandbox<Partial<StageOnePlan>>(
       params.sandbox,
@@ -429,13 +431,12 @@ export class TdaiOrchestratorService {
           maxIterations: params.maxIterations,
         },
         work: () =>
-          agent.invoke(
+          this.invokeWithAbortFallback(
+            agent,
             {
               messages: [{ role: "user", content: userPrompt }],
             },
-            {
-              signal: params.abortSignal,
-            },
+            params.abortSignal,
           ),
       });
       this.throwIfAborted(params.abortSignal);
@@ -505,11 +506,13 @@ export class TdaiOrchestratorService {
     });
 
     this.throwIfAborted(params.abortSignal);
-    await agent.invoke({
-      messages: [{ role: "user", content: userPrompt }],
-    }, {
-      signal: params.abortSignal,
-    });
+    await this.invokeWithAbortFallback(
+      agent,
+      {
+        messages: [{ role: "user", content: userPrompt }],
+      },
+      params.abortSignal,
+    );
 
     const parsed = await this.readJsonFromSandbox<Partial<StageThreeReview>>(
       params.sandbox,
@@ -624,6 +627,41 @@ export class TdaiOrchestratorService {
   private throwIfAborted(signal?: AbortSignal): void {
     if (signal?.aborted) {
       throw new DOMException("Aborted by user", "AbortError");
+    }
+  }
+
+  private async invokeWithAbortFallback<T>(
+    agent: { invoke: (input: unknown, options?: { signal?: AbortSignal }) => Promise<T> },
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    this.throwIfAborted(signal);
+
+    const invokePromise = agent.invoke(input, { signal });
+    if (!signal) {
+      return invokePromise;
+    }
+
+    let removeAbortListener: (() => void) | undefined;
+    const abortPromise = new Promise<T>((_, reject) => {
+      const onAbort = () => {
+        reject(new DOMException("Aborted by user", "AbortError"));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      removeAbortListener = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
+    });
+
+    try {
+      return await Promise.race([invokePromise, abortPromise]);
+    } finally {
+      removeAbortListener?.();
+      if (signal.aborted) {
+        void invokePromise.catch(() => {
+          // Suppress errors from late completion after local abort race.
+        });
+      }
     }
   }
 

@@ -46,6 +46,7 @@ export function useTdaiSession(
 
   const handleProgress = useCallback((event: RunProgressEvent) => {
     setState((previous) => {
+      const stageChanged = previous.activeStage !== event.stage;
       const stages = previous.stages.map((entry) =>
         entry.stage === event.stage
           ? {
@@ -62,7 +63,7 @@ export function useTdaiSession(
           ? event.activeStageElapsedMs
           : typeof event.elapsedMs === "number"
             ? event.elapsedMs
-            : event.status === "started"
+            : stageChanged || event.status === "started" || event.status === "completed" || event.status === "error"
               ? 0
               : previous.activeStageElapsedMs;
 
@@ -142,8 +143,8 @@ export function useTdaiSession(
     setState((previous) => ({ ...previous, goalInput: value }));
   }, []);
 
-  const submitGoalInput = useCallback(async () => {
-    const goal = state.goalInput.trim();
+  const submitGoalInput = useCallback(async (submittedValue?: string) => {
+    const goal = (submittedValue ?? state.goalInput).trim();
     if (!goal) {
       return;
     }
@@ -160,8 +161,8 @@ export function useTdaiSession(
     setState((previous) => ({ ...previous, continueInput: value }));
   }, []);
 
-  const submitContinueInput = useCallback(() => {
-    const normalized = state.continueInput.trim().toLowerCase();
+  const submitContinueInput = useCallback((submittedValue?: string) => {
+    const normalized = (submittedValue ?? state.continueInput).trim().toLowerCase();
     if (YES_VALUES.has(normalized)) {
       setState((previous) => ({
         ...previous,

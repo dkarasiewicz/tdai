@@ -1,6 +1,5 @@
 import { Box, Text } from "ink";
 
-import { formatProgressLine } from "../../commands/run-shared.js";
 import type { RunProgressEvent } from "../../types/run-options.js";
 
 interface EventLogProps {
@@ -17,9 +16,23 @@ export function EventLog({ events, limit = 12 }: EventLogProps) {
       {lines.length === 0 ? <Text color="gray">No events yet.</Text> : null}
       {lines.map((event, index) => (
         <Text key={`${event.timestamp}-${index}`} color={event.status === "error" ? "red" : "gray"}>
-          {formatProgressLine(event)}
+          [{event.timestamp.slice(11, 19)}] {event.stage}
+          {typeof event.iteration === "number" && typeof event.maxIterations === "number"
+            ? ` ${event.iteration}/${event.maxIterations}`
+            : ""}
+          : {compact(event.message)}
+          {event.heartbeat ? " (hb)" : ""}
         </Text>
       ))}
     </Box>
   );
+}
+
+function compact(value: string): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= 120) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, 117)}...`;
 }

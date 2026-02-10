@@ -58,10 +58,19 @@ export function StagePanel({ stages, activeStage }: StagePanelProps) {
         return (
           <Text key={entry.stage} color={colorForStatus(entry.status)}>
             {active ? "*" : " "} [{symbol}] {entry.stage}
-            {entry.message ? `: ${entry.message}` : ""}
+            {entry.message ? `: ${compact(entry.message)}` : ""}
           </Text>
         );
       })}
     </Box>
   );
+}
+
+function compact(value: string): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= 90) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, 87)}...`;
 }

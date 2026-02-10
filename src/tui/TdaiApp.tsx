@@ -61,6 +61,8 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
     return SPINNER_FRAMES[index] ?? "-";
   }, [now]);
 
+  const activityIndicator = state.mode === "running" ? spinner : "•";
+
   const activeStageDurationLabel = state.activeStageElapsedMs > 0
     ? `${Math.max(1, Math.round(state.activeStageElapsedMs / 1000))}s`
     : "0s";
@@ -76,7 +78,7 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
         <Text>goal={(state.currentGoal ?? state.goalInput) || "(waiting for input)"}</Text>
         <Text>runId={state.runId ?? "(not started)"}</Text>
         <Text>
-          {spinner} stage={state.activeStage ?? "idle"} elapsed={activeStageDurationLabel}
+          {activityIndicator} stage={state.activeStage ?? "idle"} elapsed={activeStageDurationLabel}
         </Text>
       </Box>
 
@@ -101,8 +103,8 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
         {state.mode === "goal_input" ? (
           <>
             <Text>Enter goal and press Enter (type quit to exit):</Text>
-            <TextInput value={state.goalInput} onChange={actions.setGoalInput} onSubmit={() => {
-              void actions.submitGoalInput();
+            <TextInput value={state.goalInput} onChange={actions.setGoalInput} onSubmit={(value) => {
+              void actions.submitGoalInput(value);
             }} />
           </>
         ) : null}
@@ -114,12 +116,14 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
         {state.mode === "continue_prompt" ? (
           <>
             <Text>Run another goal? (yes/N)</Text>
-            <TextInput value={state.continueInput} onChange={actions.setContinueInput} onSubmit={actions.submitContinueInput} />
+            <TextInput value={state.continueInput} onChange={actions.setContinueInput} onSubmit={(value) => {
+              actions.submitContinueInput(value);
+            }} />
           </>
         ) : null}
       </Box>
 
-      <EventLog events={state.events} />
+      <EventLog events={state.events} limit={8} />
       <HelpBar mode={state.mode} />
     </Box>
   );
