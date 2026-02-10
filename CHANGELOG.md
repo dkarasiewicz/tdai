@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Reduced Stage 1 stalls caused by expensive recursive glob scans (for example `**/package.json`) by adding a fast-path glob implementation with pruned heavy directories.
+- Improved heartbeat visibility during long tool calls by reporting the currently running tool name and elapsed wait time.
+- Hardened Stage 1 agent guidance to avoid broad recursive scans and excluded directories (`node_modules`, `.git`, `.tdai`, `dist`, `coverage`).
+
 ## 0.2.1 - 2026-02-10
 
 ### Added

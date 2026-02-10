@@ -29,7 +29,7 @@ type ProgressEmitter = (event: Omit<RunProgressEvent, "runId" | "timestamp">) =>
 interface StageHeartbeatParams<T> {
   stage: RunProgressEvent["stage"];
   emitProgress: ProgressEmitter;
-  message: string;
+  message: string | (() => string);
   event?: Partial<Omit<RunProgressEvent, "runId" | "timestamp" | "stage" | "status" | "message">>;
   work: () => Promise<T>;
 }
@@ -47,6 +47,12 @@ interface AgentRunParams {
   emitProgress: ProgressEmitter;
   abortSignal?: AbortSignal;
   event?: Partial<Omit<RunProgressEvent, "runId" | "timestamp" | "stage" | "status" | "message">>;
+}
+
+interface AgentActionEvent {
+  type: "tool_start" | "tool_end" | "model_start" | "model_end";
+  name: string;
+  message: string;
 }
 
 @Injectable()
@@ -284,6 +290,9 @@ export class TdaiOrchestratorService {
       '{"testCommand":"string","testFiles":["relative/path"],"rationale":"string"}',
       "4) Ensure testCommand is deterministic and runnable from project root.",
       "5) testFiles must include every test file you created or edited.",
+      "6) Keep exploration focused: start with /package.json and root-level directories.",
+      "7) Never run broad recursive glob scans like **/* or **/package.json.",
+      "8) Never scan node_modules, .git, .tdai, dist, or coverage.",
     ].join("\n");
 
     const userPrompt = [
@@ -596,12 +605,13 @@ export class TdaiOrchestratorService {
     const heartbeat = setInterval(() => {
       const elapsedMs = Date.now() - startedAt;
       const stalled = elapsedMs >= HEARTBEAT_STALL_WARNING_MS;
+      const baseMessage = typeof params.message === "function" ? params.message() : params.message;
       params.emitProgress({
         stage: params.stage,
         status: stalled ? "warning" : "info",
         message: stalled
-          ? `${params.message} It is taking longer than expected. Press x to abort.`
-          : params.message,
+          ? `${baseMessage} It is taking longer than expected. Press x to abort.`
+          : baseMessage,
         elapsedMs,
         activeStageElapsedMs: elapsedMs,
         heartbeat: true,
@@ -644,11 +654,20 @@ export class TdaiOrchestratorService {
 
   private async runAgentWithProgress(params: AgentRunParams): Promise<void> {
     this.throwIfAborted(params.abortSignal);
+    let pendingTool: { name: string; startedAt: number } | undefined;
 
     await this.withStageHeartbeat({
       stage: params.stage,
       emitProgress: params.emitProgress,
-      message: params.message,
+      message: () => {
+        if (!pendingTool) {
+          return params.message;
+        }
+
+        const runningMs = Date.now() - pendingTool.startedAt;
+        const seconds = Math.max(1, Math.round(runningMs / 1000));
+        return `Waiting for tool ${pendingTool.name} to finish (${seconds}s).`;
+      },
       event: params.event,
       work: async () => {
         const stream = await params.agent.streamEvents(
@@ -668,10 +687,16 @@ export class TdaiOrchestratorService {
             continue;
           }
 
+          if (action.type === "tool_start") {
+            pendingTool = { name: action.name, startedAt: Date.now() };
+          } else if (action.type === "tool_end" && pendingTool?.name === action.name) {
+            pendingTool = undefined;
+          }
+
           params.emitProgress({
             stage: params.stage,
             status: "info",
-            message: action,
+            message: action.message,
             ...params.event,
           });
         }
@@ -679,7 +704,7 @@ export class TdaiOrchestratorService {
     });
   }
 
-  private describeAgentStreamEvent(streamEvent: unknown): string | null {
+  private describeAgentStreamEvent(streamEvent: unknown): AgentActionEvent | null {
     if (!streamEvent || typeof streamEvent !== "object") {
       return null;
     }
@@ -693,20 +718,36 @@ export class TdaiOrchestratorService {
 
     if (eventName === "on_tool_start") {
       const inputPreview = this.previewValue(data?.input);
-      return `Tool ${name} started${inputPreview ? `: ${inputPreview}` : "."}`;
+      return {
+        type: "tool_start",
+        name,
+        message: `Tool ${name} started${inputPreview ? `: ${inputPreview}` : "."}`,
+      };
     }
 
     if (eventName === "on_tool_end") {
       const outputPreview = this.previewToolOutput(data?.output);
-      return `Tool ${name} finished${outputPreview ? ` (${outputPreview})` : "."}`;
+      return {
+        type: "tool_end",
+        name,
+        message: `Tool ${name} finished${outputPreview ? ` (${outputPreview})` : "."}`,
+      };
     }
 
     if (eventName === "on_chat_model_start") {
-      return `Model reasoning step started (${name}).`;
+      return {
+        type: "model_start",
+        name,
+        message: `Model reasoning step started (${name}).`,
+      };
     }
 
     if (eventName === "on_chat_model_end") {
-      return `Model reasoning step completed (${name}).`;
+      return {
+        type: "model_end",
+        name,
+        message: `Model reasoning step completed (${name}).`,
+      };
     }
 
     return null;
