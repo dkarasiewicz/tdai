@@ -123,6 +123,7 @@ Each run works inside:
 - The tool currently targets OpenAI chat models via `@langchain/openai`.
 - If stage-1 cannot infer a runnable test command, pass `--test-command` explicitly.
 - `tdai start` emits rich real-time stage progress in TUI mode.
+- `tdai start` also shows latest DeepAgents tool/model action so long stages are visibly productive.
 - `tdai run` emits live stage + iteration progress lines in plain text.
 - Long LLM stage waits emit heartbeat progress every 10 seconds with elapsed time.
 - Detailed command output remains concise by default and full failure context is printed in the final summary when tests fail.

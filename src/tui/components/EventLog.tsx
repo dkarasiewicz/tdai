@@ -8,7 +8,9 @@ interface EventLogProps {
 }
 
 export function EventLog({ events, limit = 12 }: EventLogProps) {
-  const lines = events.slice(-limit);
+  const latestHeartbeatIndex = findLatestHeartbeatIndex(events);
+  const filtered = events.filter((event, index) => !event.heartbeat || index === latestHeartbeatIndex);
+  const lines = filtered.slice(-limit);
 
   return (
     <Box flexDirection="column" marginTop={1}>
@@ -35,4 +37,14 @@ function compact(value: string): string {
   }
 
   return `${normalized.slice(0, 117)}...`;
+}
+
+function findLatestHeartbeatIndex(events: RunProgressEvent[]): number {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.heartbeat) {
+      return index;
+    }
+  }
+
+  return -1;
 }

@@ -35,6 +35,10 @@ export interface TdaiSessionState {
   runId?: string;
   activeStage?: ProgressStage;
   activeStageElapsedMs: number;
+  latestAction?: string;
+  latestActionStage?: ProgressStage;
+  latestActionAt?: string;
+  latestHeartbeat?: string;
   events: RunProgressEvent[];
   stages: StageViewState[];
   outcome?: RunOutcome;

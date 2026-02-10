@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1 - 2026-02-10
+
+### Added
+- DeepAgents stream-event progress reporting for Stage 1/2/3 to surface live tool/model actions (not only heartbeat).
+- TUI run summary line for latest productive action per active stage.
+
+### Changed
+- TUI stage messages now preserve last meaningful action while heartbeat remains separate.
+- Event log now keeps the latest heartbeat visible without flooding the panel.
+
+### Fixed
+- Repaired orchestrator Stage 1 invocation flow after stream-progress integration.
+
 ## 0.2.0 - 2026-02-10
 
 ### Added

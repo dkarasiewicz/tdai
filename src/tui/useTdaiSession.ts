@@ -34,6 +34,10 @@ export function useTdaiSession(
     runId: undefined,
     activeStage: undefined,
     activeStageElapsedMs: 0,
+    latestAction: undefined,
+    latestActionStage: undefined,
+    latestActionAt: undefined,
+    latestHeartbeat: undefined,
     events: [],
     stages: createInitialStages(),
     outcome: undefined,
@@ -47,12 +51,16 @@ export function useTdaiSession(
   const handleProgress = useCallback((event: RunProgressEvent) => {
     setState((previous) => {
       const stageChanged = previous.activeStage !== event.stage;
+      const compactMessage = event.message.replace(/\s+/g, " ").trim();
       const stages = previous.stages.map((entry) =>
         entry.stage === event.stage
           ? {
               ...entry,
               status: event.status,
-              message: event.message,
+              message:
+                event.heartbeat && entry.message.length > 0 && event.status !== "completed" && event.status !== "error"
+                  ? entry.message
+                  : compactMessage,
               updatedAt: event.timestamp,
             }
           : entry,
@@ -72,6 +80,10 @@ export function useTdaiSession(
         runId: event.runId,
         activeStage: event.stage,
         activeStageElapsedMs: nextElapsed,
+        latestAction: event.heartbeat ? previous.latestAction : compactMessage,
+        latestActionStage: event.heartbeat ? previous.latestActionStage : event.stage,
+        latestActionAt: event.heartbeat ? previous.latestActionAt : event.timestamp,
+        latestHeartbeat: event.heartbeat ? compactMessage : previous.latestHeartbeat,
         events: [...previous.events.slice(-199), event],
         stages,
       };
@@ -96,6 +108,10 @@ export function useTdaiSession(
         goalInput: normalizedGoal,
         activeStage: undefined,
         activeStageElapsedMs: 0,
+        latestAction: undefined,
+        latestActionStage: undefined,
+        latestActionAt: undefined,
+        latestHeartbeat: undefined,
         stages: createInitialStages(),
         outcome: undefined,
       }));

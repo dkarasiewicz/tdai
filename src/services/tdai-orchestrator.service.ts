@@ -34,6 +34,21 @@ interface StageHeartbeatParams<T> {
   work: () => Promise<T>;
 }
 
+interface AgentRunParams {
+  stage: RunProgressEvent["stage"];
+  message: string;
+  userPrompt: string;
+  agent: {
+    streamEvents: (
+      input: unknown,
+      options?: { version?: "v1" | "v2"; signal?: AbortSignal },
+    ) => AsyncIterable<unknown> | Promise<AsyncIterable<unknown>>;
+  };
+  emitProgress: ProgressEmitter;
+  abortSignal?: AbortSignal;
+  event?: Partial<Omit<RunProgressEvent, "runId" | "timestamp" | "stage" | "status" | "message">>;
+}
+
 @Injectable()
 export class TdaiOrchestratorService {
   public constructor(
@@ -101,18 +116,18 @@ export class TdaiOrchestratorService {
         status: "started",
         message: "Generating objective tests for the goal.",
       });
-      const stageOnePlan = await this.withStageHeartbeat({
+      emitProgress({
         stage: "stage1",
+        status: "info",
+        message: "DeepAgents tools enabled (filesystem, todos, task, execute sandbox).",
+      });
+      const stageOnePlan = await this.runStageOne({
+        goal: request.goal,
+        testCommandHint: request.testCommand,
+        model: request.model,
+        sandbox,
+        abortSignal: request.abortSignal,
         emitProgress,
-        message: "Stage 1 still running. Generating tests...",
-        work: () =>
-          this.runStageOne({
-            goal: request.goal,
-            testCommandHint: request.testCommand,
-            model: request.model,
-            sandbox,
-            abortSignal: request.abortSignal,
-          }),
       });
 
       const testCommand = this.resolveTestCommand(stageOnePlan, request);
@@ -173,21 +188,21 @@ export class TdaiOrchestratorService {
         status: "started",
         message: "Running anti-cheat review.",
       });
-      const review = await this.withStageHeartbeat({
+      emitProgress({
         stage: "stage3",
+        status: "info",
+        message: "Review agent will inspect code and test integrity using DeepAgents tools.",
+      });
+      const review = await this.runStageThree({
+        goal: request.goal,
+        model: request.model,
+        testCommand,
+        sandbox,
+        stageOnePlan,
+        passed,
+        tamperedFiles,
+        abortSignal: request.abortSignal,
         emitProgress,
-        message: "Stage 3 still running. Reviewing implementation...",
-        work: () =>
-          this.runStageThree({
-            goal: request.goal,
-            model: request.model,
-            testCommand,
-            sandbox,
-            stageOnePlan,
-            passed,
-            tamperedFiles,
-            abortSignal: request.abortSignal,
-          }),
       });
       emitProgress({
         stage: "stage3",
@@ -257,6 +272,7 @@ export class TdaiOrchestratorService {
     model: string;
     sandbox: LocalShellSandbox;
     abortSignal?: AbortSignal;
+    emitProgress: ProgressEmitter;
   }): Promise<StageOnePlan> {
     const systemPrompt = [
       "You are Stage 1 of a strict TDAI workflow.",
@@ -286,14 +302,14 @@ export class TdaiOrchestratorService {
       systemPrompt,
     });
 
-    this.throwIfAborted(params.abortSignal);
-    await this.invokeWithAbortFallback(
+    await this.runAgentWithProgress({
+      stage: "stage1",
+      message: "Stage 1 still running. Generating tests...",
+      userPrompt,
       agent,
-      {
-        messages: [{ role: "user", content: userPrompt }],
-      },
-      params.abortSignal,
-    );
+      emitProgress: params.emitProgress,
+      abortSignal: params.abortSignal,
+    });
 
     const parsedPlan = await this.readJsonFromSandbox<Partial<StageOnePlan>>(
       params.sandbox,
@@ -422,22 +438,17 @@ export class TdaiOrchestratorService {
         systemPrompt,
       });
 
-      await this.withStageHeartbeat({
+      await this.runAgentWithProgress({
         stage: "stage2",
-        emitProgress: params.emitProgress,
         message: "Stage 2 still running. Applying implementation fix...",
+        userPrompt,
+        agent,
+        emitProgress: params.emitProgress,
+        abortSignal: params.abortSignal,
         event: {
           iteration,
           maxIterations: params.maxIterations,
         },
-        work: () =>
-          this.invokeWithAbortFallback(
-            agent,
-            {
-              messages: [{ role: "user", content: userPrompt }],
-            },
-            params.abortSignal,
-          ),
       });
       this.throwIfAborted(params.abortSignal);
       params.emitProgress({
@@ -478,6 +489,7 @@ export class TdaiOrchestratorService {
     passed: boolean;
     tamperedFiles: string[];
     abortSignal?: AbortSignal;
+    emitProgress: ProgressEmitter;
   }): Promise<StageThreeReview> {
     const systemPrompt = [
       "You are Stage 3 of TDAI: anti-cheating reviewer.",
@@ -505,14 +517,14 @@ export class TdaiOrchestratorService {
       systemPrompt,
     });
 
-    this.throwIfAborted(params.abortSignal);
-    await this.invokeWithAbortFallback(
+    await this.runAgentWithProgress({
+      stage: "stage3",
+      message: "Stage 3 still running. Reviewing implementation...",
+      userPrompt,
       agent,
-      {
-        messages: [{ role: "user", content: userPrompt }],
-      },
-      params.abortSignal,
-    );
+      emitProgress: params.emitProgress,
+      abortSignal: params.abortSignal,
+    });
 
     const parsed = await this.readJsonFromSandbox<Partial<StageThreeReview>>(
       params.sandbox,
@@ -630,39 +642,120 @@ export class TdaiOrchestratorService {
     }
   }
 
-  private async invokeWithAbortFallback<T>(
-    agent: { invoke: (input: unknown, options?: { signal?: AbortSignal }) => Promise<T> },
-    input: unknown,
-    signal?: AbortSignal,
-  ): Promise<T> {
-    this.throwIfAborted(signal);
+  private async runAgentWithProgress(params: AgentRunParams): Promise<void> {
+    this.throwIfAborted(params.abortSignal);
 
-    const invokePromise = agent.invoke(input, { signal });
-    if (!signal) {
-      return invokePromise;
+    await this.withStageHeartbeat({
+      stage: params.stage,
+      emitProgress: params.emitProgress,
+      message: params.message,
+      event: params.event,
+      work: async () => {
+        const stream = await params.agent.streamEvents(
+          {
+            messages: [{ role: "user", content: params.userPrompt }],
+          },
+          {
+            version: "v2",
+            signal: params.abortSignal,
+          },
+        );
+
+        for await (const streamEvent of stream) {
+          this.throwIfAborted(params.abortSignal);
+          const action = this.describeAgentStreamEvent(streamEvent);
+          if (!action) {
+            continue;
+          }
+
+          params.emitProgress({
+            stage: params.stage,
+            status: "info",
+            message: action,
+            ...params.event,
+          });
+        }
+      },
+    });
+  }
+
+  private describeAgentStreamEvent(streamEvent: unknown): string | null {
+    if (!streamEvent || typeof streamEvent !== "object") {
+      return null;
     }
 
-    let removeAbortListener: (() => void) | undefined;
-    const abortPromise = new Promise<T>((_, reject) => {
-      const onAbort = () => {
-        reject(new DOMException("Aborted by user", "AbortError"));
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      removeAbortListener = () => {
-        signal.removeEventListener("abort", onAbort);
-      };
-    });
+    const event = streamEvent as Record<string, unknown>;
+    const eventName = typeof event.event === "string" ? event.event : "";
+    const name = typeof event.name === "string" ? event.name : "agent";
+    const data = event.data && typeof event.data === "object"
+      ? (event.data as Record<string, unknown>)
+      : undefined;
 
-    try {
-      return await Promise.race([invokePromise, abortPromise]);
-    } finally {
-      removeAbortListener?.();
-      if (signal.aborted) {
-        void invokePromise.catch(() => {
-          // Suppress errors from late completion after local abort race.
-        });
+    if (eventName === "on_tool_start") {
+      const inputPreview = this.previewValue(data?.input);
+      return `Tool ${name} started${inputPreview ? `: ${inputPreview}` : "."}`;
+    }
+
+    if (eventName === "on_tool_end") {
+      const outputPreview = this.previewToolOutput(data?.output);
+      return `Tool ${name} finished${outputPreview ? ` (${outputPreview})` : "."}`;
+    }
+
+    if (eventName === "on_chat_model_start") {
+      return `Model reasoning step started (${name}).`;
+    }
+
+    if (eventName === "on_chat_model_end") {
+      return `Model reasoning step completed (${name}).`;
+    }
+
+    return null;
+  }
+
+  private previewToolOutput(output: unknown): string | null {
+    if (!output || typeof output !== "object") {
+      return this.previewValue(output);
+    }
+
+    const record = output as Record<string, unknown>;
+    if (typeof record.exitCode !== "undefined") {
+      return `exit=${String(record.exitCode)}`;
+    }
+
+    return this.previewValue(output);
+  }
+
+  private previewValue(value: unknown): string | null {
+    if (value === null || typeof value === "undefined") {
+      return null;
+    }
+
+    if (typeof value === "string") {
+      return this.compact(value, 80);
+    }
+
+    if (typeof value === "number" || typeof value === "boolean") {
+      return String(value);
+    }
+
+    if (typeof value === "object") {
+      try {
+        return this.compact(JSON.stringify(value), 80);
+      } catch {
+        return null;
       }
     }
+
+    return null;
+  }
+
+  private compact(value: string, maxLength: number): string {
+    const normalized = value.replace(/\s+/g, " ").trim();
+    if (normalized.length <= maxLength) {
+      return normalized;
+    }
+
+    return `${normalized.slice(0, maxLength - 3)}...`;
   }
 
   private createRunId(): string {

@@ -80,6 +80,15 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
         <Text>
           {activityIndicator} stage={state.activeStage ?? "idle"} elapsed={activeStageDurationLabel}
         </Text>
+        <Text>
+          action=
+          {state.latestAction
+            ? `${state.latestActionStage ?? "idle"}: ${compact(state.latestAction, 110)}`
+            : "(waiting for first action event)"}
+        </Text>
+        {state.mode === "running" && state.latestHeartbeat ? (
+          <Text color="gray">heartbeat={compact(state.latestHeartbeat, 110)}</Text>
+        ) : null}
       </Box>
 
       <StagePanel stages={state.stages} activeStage={state.activeStage} />
@@ -123,10 +132,19 @@ function TdaiApp({ orchestrator, sessionOptions, initialGoal, onDone }: TdaiAppP
         ) : null}
       </Box>
 
-      <EventLog events={state.events} limit={8} />
+      <EventLog events={state.events} limit={10} />
       <HelpBar mode={state.mode} />
     </Box>
   );
+}
+
+function compact(value: string, maxLength: number): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength - 3)}...`;
 }
 
 interface RunInkSessionOptions {
