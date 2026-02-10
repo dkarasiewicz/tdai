@@ -1,5 +1,5 @@
 {
-  "name": "tdai",
+  "name": "tdai-cli",
   "version": "0.2.1",
   "description": "TDAI - goal-driven CLI agent with test-first execution loops",
   "main": "dist/main.js",
